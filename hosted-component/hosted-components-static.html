@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hosted Components - Demo</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: Segoe UI, Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 24px; color: #222; }
+        h1 { margin-top: 0; }
+        .layout { display: grid; grid-template-columns: 380px 1fr; gap: 24px; align-items: start; }
+        .panel { background: #fff; border-radius: 8px; padding: 16px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+        .panel h2 { margin-top: 0; font-size: 1.1rem; }
+        label { display: block; font-size: .85rem; font-weight: 600; margin: 10px 0 4px; }
+        input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid #bbb; border-radius: 4px; font-family: Consolas, monospace; font-size: .8rem; }
+        input[type=color] { width: 60px; height: 30px; padding: 0; border: 1px solid #bbb; border-radius: 4px; }
+        .radio-row label { display: inline-block; font-weight: 400; margin-right: 16px; }
+        .row { display: flex; gap: 8px; margin-top: 14px; }
+        button { padding: 8px 14px; border: 0; border-radius: 4px; background: #0b5fff; color: #fff; cursor: pointer; }
+        button.secondary { background: #666; }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .container { min-height: 40px; margin-bottom: 12px; border: 1px dashed #ccc; border-radius: 4px; padding: 6px; }
+        .container-title { font-size: .75rem; color: #777; margin-bottom: 4px; }
+        #log { background: #111; color: #ddd; font-family: Consolas, monospace; font-size: .75rem; padding: 10px; border-radius: 4px; height: 220px; overflow: auto; white-space: pre-wrap; }
+        .ok { color: #7fd17f; } .err { color: #ff7b7b; } .warn { color: #ffd479; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <h1>Hosted Components - test page</h1>
+
+    <div class="layout">
+        <div class="panel">
+            <h2>Configuration</h2>
+
+            <label>SDK URL</label>
+            <input type="text" id="sdkUrl" value="https://assets.test.cdn.v-psp.com/components-sdk-js/latest/og-connect-components-sdk-js.umd.js" />
+
+            <label>API URL</label>
+            <input type="text" id="apiUrl" value="https://payment.preprod.direct.worldline-solutions.com" />
+
+            <label>Session ID</label>
+            <input type="text" id="sessionId" placeholder="Paste a session ID" />
+
+            <label>Locale</label>
+            <input type="text" id="locale" value="en-US" />
+
+            <label>Mount mode</label>
+            <div class="radio-row">
+                <label><input type="radio" name="mode" value="cardsForm" checked /> cardsForm</label>
+                <label><input type="radio" name="mode" value="fields" /> field by field</label>
+                <label><input type="radio" name="mode" value="dropIn" /> dropIn</label>
+            </div>
+
+            <div id="cardsFormIds">
+                <label>cardsForm component ID</label>
+                <input type="text" id="id-cardsForm" value="7e07c424-eccf-4874-9974-e8dea8134650" />
+            </div>
+
+            <div id="dropInIds" class="hidden">
+                <label>dropInForm component ID</label>
+                <input type="text" id="id-dropInForm" value="cf8b3f22-3868-4aa1-8fe0-bc8ea0551b38" />
+            </div>
+
+            <div id="fieldsIds" class="hidden">
+                <label>cardNumber component ID</label>
+                <input type="text" id="id-cardNumber" value="7e07c424-eccf-4874-9974-e8dea8134650" />
+                <label>cardholderName component ID</label>
+                <input type="text" id="id-cardholderName" value="7e07c424-eccf-4874-9974-e8dea8134650" />
+                <label>expiryDate component ID</label>
+                <input type="text" id="id-expiryDate" value="7e07c424-eccf-4874-9974-e8dea8134650" />
+                <label>securityCode component ID</label>
+                <input type="text" id="id-securityCode" value="7e07c424-eccf-4874-9974-e8dea8134650" />
+                <label>payButton component ID</label>
+                <input type="text" id="id-payButton" value="38754315-18d1-4bec-9b35-abd182c38377" />
+            </div>
+
+            <div class="row">
+                <button id="btnInit">Init &amp; mount</button>
+                <button id="btnUnmount" class="secondary" disabled>Unmount</button>
+            </div>
+
+            <label>Panel background</label>
+            <input type="color" id="panelBg" value="#ffffff" />
+
+                        <label>Panel width: <span id="panelWidthValue">100</span>%</label>
+                        <input type="range" id="panelWidth" min="30" max="100" value="100" style="width:100%" />
+        </div>
+
+        <div>
+            <div class="panel" id="componentsPanel">
+                <h2>Components</h2>
+
+                <div id="cardsFormArea">
+                    <div class="container-title">#frame-container-cardsForm</div>
+                    <div class="container" id="frame-container-cardsForm"></div>
+                </div>
+
+                <div id="dropInArea" class="hidden">
+                    <div class="container-title">#payment-container</div>
+                    <div class="container" id="payment-container"></div>
+                </div>
+
+                <div id="fieldsArea" class="hidden">
+                    <div class="container-title">#frame-container-cardnumber</div>
+                    <div class="container" id="frame-container-cardnumber"></div>
+                    <div class="container-title">#frame-container-cardholdername</div>
+                    <div class="container" id="frame-container-cardholdername"></div>
+                    <div class="container-title">#frame-container-expiryDate</div>
+                    <div class="container" id="frame-container-expiryDate"></div>
+                    <div class="container-title">#frame-container-cvv</div>
+                    <div class="container" id="frame-container-cvv"></div>
+                    <div class="container-title">#frame-container-payButton</div>
+                    <div class="container" id="frame-container-payButton"></div>
+                </div>
+            </div>
+
+            <div class="panel" style="margin-top:16px">
+                <h2>Logs</h2>
+                <div id="log"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var FIELDS = [
+                { name: 'cardNumber', selector: '#frame-container-cardnumber' },
+                { name: 'cardholderName', selector: '#frame-container-cardholdername' },
+                { name: 'expiryDate', selector: '#frame-container-expiryDate' },
+                { name: 'securityCode', selector: '#frame-container-cvv' }
+            ];
+            var mounted = [];
+            var $ = function (id) { return document.getElementById(id); };
+
+            function log(msg, cls) {
+                var line = document.createElement('div');
+                if (cls) line.className = cls;
+                line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+                $('log').appendChild(line);
+                $('log').scrollTop = $('log').scrollHeight;
+            }
+
+            function getMode() {
+                return document.querySelector('input[name=mode]:checked').value;
+            }
+
+            function refreshMode() {
+                var mode = getMode();
+                $('cardsFormIds').classList.toggle('hidden', mode !== 'cardsForm');
+                $('cardsFormArea').classList.toggle('hidden', mode !== 'cardsForm');
+                $('dropInIds').classList.toggle('hidden', mode !== 'dropIn');
+                $('dropInArea').classList.toggle('hidden', mode !== 'dropIn');
+                $('fieldsIds').classList.toggle('hidden', mode !== 'fields');
+                $('fieldsArea').classList.toggle('hidden', mode !== 'fields');
+            }
+
+            function loadSdk(url) {
+                if (window.OgConnectComponentsSDK) return Promise.resolve(window.OgConnectComponentsSDK);
+                return new Promise(function (resolve, reject) {
+                    var s = document.createElement('script');
+                    s.src = url;
+                    s.async = true;
+                    s.onload = function () { resolve(window.OgConnectComponentsSDK); };
+                    s.onerror = function () { reject(new Error('Failed to load SDK: ' + url)); };
+                    document.body.appendChild(s);
+                });
+            }
+
+            function listen(comp, name) {
+                if (!comp || !comp.on) return;
+                var events = (name === 'cardsForm' || name === 'dropInForm')
+                    ? ['paymentSuccess', 'paymentError', 'fatalError']
+                    : ['mount', 'valid', 'invalid', 'paymentSuccess', 'paymentError'];
+                events.forEach(function (evt) {
+                    comp.on(evt, function (payload) {
+                        var cls = /Error|invalid/.test(evt) ? 'err' : (evt === 'paymentSuccess' || evt === 'valid' ? 'ok' : '');
+                        var text = '';
+                        try { text = payload === undefined ? '' : ' ' + JSON.stringify(payload); } catch (e) { }
+                        log(name + ' -> ' + evt + text, cls);
+                    });
+                });
+            }
+
+            async function mountComponent(name, comp, selector, locale) {
+                listen(comp, name);
+                await comp.mount(selector, locale);
+                mounted.push({ name: name, comp: comp });
+                log(name + ' mounted on ' + selector, 'ok');
+            }
+
+            async function init() {
+                $('btnInit').disabled = true;
+                try {
+                    var locale = $('locale').value.trim() || 'en-US';
+                    var apiUrl = $('apiUrl').value.trim();
+
+                    log('Loading SDK...');
+                    var SDK = await loadSdk($('sdkUrl').value.trim());
+
+                    var sessionId = $('sessionId').value.trim();
+                    if (!sessionId) throw new Error('Session ID is required');
+                    log('Session: ' + sessionId, 'ok');
+
+                    SDK.appConfig.allowedScriptOrigin = apiUrl;
+                    SDK.appConfig.baseApiUrl = apiUrl;
+                    var sdk = await SDK.init(sessionId);
+                    log('SDK initialized', 'ok');
+
+                    var mode = getMode();
+                    if (mode === 'dropIn') {
+                        var dropIn = await sdk.modules.dropIn.components.dropInForm.init($('id-dropInForm').value.trim() || undefined);
+                        await mountComponent('dropInForm', dropIn, '#payment-container', locale);
+                    } else if (mode === 'cardsForm') {
+                        var form = await sdk.modules.cards.components.cardsForm.init($('id-cardsForm').value.trim());
+                        await mountComponent('cardsForm', form, '#frame-container-cardsForm', locale);
+                    } else {
+                        for (var i = 0; i < FIELDS.length; i++) {
+                            var f = FIELDS[i];
+                            try {
+                                var c = await sdk.modules.cards.components[f.name].init($('id-' + f.name).value.trim());
+                                await mountComponent(f.name, c, f.selector, locale);
+                            } catch (e) {
+                                log(f.name + ': ' + e.message, 'warn');
+                            }
+                        }
+                        try {
+                            var pay = await sdk.modules.payButton.components.payButton.init($('id-payButton').value.trim());
+                            await mountComponent('payButton', pay, '#frame-container-payButton', locale);
+                        } catch (e) {
+                            log('payButton: ' + e.message, 'warn');
+                        }
+                    }
+                    $('btnUnmount').disabled = false;
+                } catch (e) {
+                    log('Error: ' + e.message, 'err');
+                    $('btnInit').disabled = false;
+                }
+            }
+
+            function unmount() {
+                mounted.forEach(function (m) {
+                    try {
+                        if (m.comp.unmount) m.comp.unmount();
+                        log(m.name + ' unmounted');
+                    } catch (e) {
+                        log(m.name + ' unmount error: ' + e.message, 'warn');
+                    }
+                });
+                mounted = [];
+                document.querySelectorAll('.container').forEach(function (c) { c.innerHTML = ''; });
+                $('btnUnmount').disabled = true;
+                $('btnInit').disabled = false;
+            }
+
+            document.querySelectorAll('input[name=mode]').forEach(function (r) { r.addEventListener('change', refreshMode); });
+            $('btnInit').addEventListener('click', init);
+            $('btnUnmount').addEventListener('click', unmount);
+            $('panelBg').addEventListener('input', function () {
+                $('componentsPanel').style.background = $('panelBg').value;
+            });
+            $('panelWidth').addEventListener('input', function () {
+                var v = $('panelWidth').value;
+                $('panelWidthValue').textContent = v;
+                $('componentsPanel').style.width = v + '%';
+            });
+            refreshMode();
+        })();
+    </script>
+</body>
+</html>
