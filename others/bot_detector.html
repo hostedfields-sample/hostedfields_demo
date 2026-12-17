@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent / Bot detector</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 20px; background: #0f1115; color: #e6e6e6; }
+  h1 { margin-top: 0; }
+  h2 { margin: 24px 0 8px; border-bottom: 1px solid #333; padding-bottom: 4px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 4px 8px; border-bottom: 1px solid #222; vertical-align: top; word-break: break-all; }
+  td:first-child { width: 280px; color: #9aa4b2; }
+  .ok { color: #4caf50; } .warn { color: #ffb300; } .bad { color: #ef5350; }
+  #score { font-size: 22px; padding: 12px; border-radius: 8px; background: #1b1f27; }
+  button { padding: 8px 14px; margin: 8px 8px 0 0; cursor: pointer; }
+  pre { background: #1b1f27; padding: 10px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Agent / bot detection</h1>
+<div id="score">Analyzing…</div>
+<button id="copy">Copy JSON</button>
+<button id="refresh">Re-run</button>
+
+<h2>Verdicts (heuristics)</h2><table id="checks"></table>
+<h2>Behavior (interact with the page)</h2><table id="behavior"></table>
+<h2>Browser / environment</h2><table id="env"></table>
+<h2>Client Hints (UA-CH)</h2><table id="uach"></table>
+<h2>Screen / window</h2><table id="screen"></table>
+<h2>Graphics (WebGL / Canvas)</h2><table id="gfx"></table>
+<h2>Detected automation globals</h2><table id="globals"></table>
+<h2>Raw JSON</h2><pre id="raw"></pre>
+
+<script>
+const behavior = {
+  mouseMoves: 0, clicks: 0, untrustedEvents: 0, keys: 0, scrolls: 0, touches: 0,
+  firstInteractionMs: null, pointerTypes: new Set()
+};
+const startTime = performance.now();
+
+function markInteraction(e) {
+  if (behavior.firstInteractionMs === null) {
+    behavior.firstInteractionMs = Math.round(performance.now() - startTime);
+  }
+  if (!e.isTrusted) behavior.untrustedEvents++;
+}
+addEventListener('mousemove',   e => { behavior.mouseMoves++; markInteraction(e); }, { passive: true });
+addEventListener('click',       e => { behavior.clicks++;     markInteraction(e); });
+addEventListener('keydown',     e => { behavior.keys++;       markInteraction(e); });
+addEventListener('scroll',      e => { behavior.scrolls++;    markInteraction(e); }, { passive: true });
+addEventListener('touchstart',  e => { behavior.touches++;    markInteraction(e); }, { passive: true });
+addEventListener('pointerdown', e => { behavior.pointerTypes.add(e.pointerType); });
+
+const AUTOMATION_GLOBALS = [
+  'webdriver','__webdriver_evaluate','__selenium_evaluate','__webdriver_script_function','__webdriver_script_func',
+  '__webdriver_script_fn','__fxdriver_evaluate','__driver_unwrapped','__webdriver_unwrapped','__driver_evaluate',
+  '__selenium_unwrapped','__fxdriver_unwrapped','_phantom','__nightmare','callPhantom','_selenium','calledSelenium',
+  'domAutomation','domAutomationController','__playwright','__pw_manual','__PW_inspect','playwright',
+  '_Selenium_IDE_Recorder','Buffer','emit','spawn','puppeteer','__puppeteer_evaluation_script__',
+  'cdc_adoQpoasnfa76pfcZLmcfl_Array','__nightwatch','geb','awesomium','fmget_targets'
+];
+
+function webgl() {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return { supported: false };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return {
+      supported: true,
+      vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+      renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+      version: gl.getParameter(gl.VERSION),
+      maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    };
+  } catch (e) { return { supported: false, error: String(e) }; }
+}
+
+async function sha256(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function canvasHash() {
+  try {
+    const c = document.createElement('canvas'); c.width = 240; c.height = 60;
+    const x = c.getContext('2d');
+    x.textBaseline = 'top'; x.font = '16px Arial'; x.fillStyle = '#f60'; x.fillRect(10, 10, 100, 30);
+    x.fillStyle = '#069'; x.fillText('Agent detect 😀 123', 4, 15);
+    x.strokeStyle = 'rgba(102,204,0,.7)'; x.arc(120, 30, 20, 0, Math.PI * 2); x.stroke();
+    return (await sha256(c.toDataURL())).slice(0, 32);
+  } catch (e) { return 'error: ' + e; }
+}
+
+async function permissionsInfo() {
+  const out = {};
+  try {
+    out.notificationPermission = Notification.permission;
+    const p = await navigator.permissions.query({ name: 'notifications' });
+    out.permissionsApiNotifications = p.state;
+  } catch (e) { out.error = String(e); }
+  return out;
+}
+
+async function uaClientHints() {
+  const d = navigator.userAgentData;
+  if (!d) return { supported: false };
+  const base = {
+    supported: true, mobile: d.mobile, platform: d.platform,
+    brands: d.brands.map(b => `${b.brand} ${b.version}`).join(', ')
+  };
+  try {
+    const h = await d.getHighEntropyValues(
+      ['architecture','bitness','model','platformVersion','uaFullVersion','fullVersionList','wow64']);
+    return {
+      ...base, ...h,
+      fullVersionList: (h.fullVersionList || []).map(b => `${b.brand} ${b.version}`).join(', ')
+    };
+  } catch (e) { return { ...base, error: String(e) }; }
+}
+
+function detectGlobals() {
+  const found = [];
+  for (const k of AUTOMATION_GLOBALS) if (k in window) found.push('window.' + k);
+  for (const k of Object.keys(document)) {
+    if (/^\$?cdc_|^\$chrome_asyncScriptInfo/.test(k)) found.push('document.' + k);
+  }
+  for (const k of Object.getOwnPropertyNames(window)) {
+    if (/^cdc_|^__playwright|^__pw_/.test(k)) found.push('window.' + k);
+  }
+  if (document.documentElement.getAttribute('webdriver')) found.push('html[webdriver]');
+  return [...new Set(found)];
+}
+
+function nativeCheck(fn) {
+  try { return /\[native code\]/.test(Function.prototype.toString.call(fn)); }
+  catch { return null; }
+}
+
+async function collect() {
+  const n = navigator, ua = n.userAgent;
+  const gl = webgl();
+  const perms = await permissionsInfo();
+  const uach = await uaClientHints();
+  const globals = detectGlobals();
+  const canvas = await canvasHash();
+  const webdriverDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver');
+
+  const env = {
+    userAgent: ua,
+    platform: n.platform,
+    vendor: n.vendor,
+    languages: n.languages,
+    language: n.language,
+    hardwareConcurrency: n.hardwareConcurrency,
+    deviceMemory: n.deviceMemory,
+    maxTouchPoints: n.maxTouchPoints,
+    cookieEnabled: n.cookieEnabled,
+    doNotTrack: n.doNotTrack,
+    pdfViewerEnabled: n.pdfViewerEnabled,
+    webdriver: n.webdriver,
+    pluginsCount: n.plugins.length,
+    plugins: [...n.plugins].map(p => p.name).join(', '),
+    mimeTypesCount: n.mimeTypes.length,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezoneOffset: new Date().getTimezoneOffset(),
+    hasWindowChrome: !!window.chrome,
+    hasChromeRuntime: !!(window.chrome && window.chrome.runtime),
+    connection: n.connection
+      ? { effectiveType: n.connection.effectiveType, rtt: n.connection.rtt, downlink: n.connection.downlink }
+      : null,
+    permissions: perms,
+    localStorageAvailable: (() => { try { localStorage.x = 1; return true; } catch { return false; } })(),
+    iframeEmbedded: window.top !== window.self,
+    documentHidden: document.hidden,
+    visibilityState: document.visibilityState,
+    hasFocus: document.hasFocus(),
+  };
+
+  const scr = {
+    screen: `${screen.width}x${screen.height}`,
+    availScreen: `${screen.availWidth}x${screen.availHeight}`,
+    inner: `${innerWidth}x${innerHeight}`,
+    outer: `${outerWidth}x${outerHeight}`,
+    colorDepth: screen.colorDepth,
+    devicePixelRatio,
+    orientation: screen.orientation && screen.orientation.type,
+  };
+
+  const gfx = { webgl: gl, canvasHash: canvas };
+
+  // --- Heuristics ---
+  const checks = [];
+  const add = (label, bad, weight, detail = '') => checks.push({ label, bad: !!bad, weight, detail });
+
+  add('navigator.webdriver = true', n.webdriver === true, 5);
+  add('webdriver getter tampered with (not native)',
+      webdriverDesc && webdriverDesc.get && nativeCheck(webdriverDesc.get) === false, 4);
+  add('UA contains HeadlessChrome / Phantom / etc.',
+      /HeadlessChrome|PhantomJS|Electron|Puppeteer|Playwright|Selenium|python|curl|node-fetch|axios|Go-http|okhttp/i.test(ua), 5);
+  add('Automation globals present', globals.length > 0, 5, globals.join(', '));
+  add('Chrome UA without window.chrome', /Chrome\//.test(ua) && !window.chrome, 3);
+  add('No plugins (desktop Chrome)',
+      /Chrome\//.test(ua) && !/Mobile|Android/i.test(ua) && n.plugins.length === 0, 2);
+  add('Empty languages', !n.languages || n.languages.length === 0, 3);
+  add('Notification denied but Permissions API says prompt',
+      perms.notificationPermission === 'denied' && perms.permissionsApiNotifications === 'prompt', 3);
+  add('WebGL missing', gl.supported === false, 1);
+  add('Software WebGL (SwiftShader/llvmpipe/Mesa)',
+      /SwiftShader|llvmpipe|Mesa|softpipe/i.test((gl.renderer || '') + (gl.vendor || '')), 3, gl.renderer || '');
+  add('Screen 0x0 or outerWidth/outerHeight = 0',
+      screen.width === 0 || outerWidth === 0 || outerHeight === 0, 3);
+  add('Default 800x600 window', innerWidth === 800 && innerHeight === 600, 1);
+  add('hardwareConcurrency ≤ 1', n.hardwareConcurrency <= 1, 1);
+  add('platform vs UA mismatch',
+      (/Win/.test(ua) && !/Win/.test(n.platform)) ||
+      (/Mac/.test(ua) && !/Mac/.test(n.platform)) ||
+      (/Linux/.test(ua) && !/Linux|Android/.test(n.platform)), 2, n.platform);
+  add('UA-CH vs UA mismatch',
+      uach.supported && uach.platform &&
+      ((/Windows/.test(uach.platform) && !/Windows/.test(ua)) ||
+       (/macOS/.test(uach.platform) && !/Mac/.test(ua))), 3);
+  add('"Headless" brand in UA-CH', uach.supported && /Headless/i.test(uach.brands || ''), 5);
+  add('Tab hidden or not focused', document.hidden || !document.hasFocus(), 1);
+  add('Native functions tampered with (toString)',
+      [n.permissions && n.permissions.query, HTMLCanvasElement.prototype.toDataURL]
+        .some(f => f && nativeCheck(f) === false), 3);
+
+  return { env, scr, gfx, uach, globals, checks, perms };
+}
+
+function fmt(v) {
+  if (v === null || v === undefined) return '<span class="warn">n/a</span>';
+  if (typeof v === 'object') return '<code>' + JSON.stringify(v).replace(/</g, '&lt;') + '</code>';
+  return String(v).replace(/</g, '&lt;');
+}
+
+function fillTable(id, obj) {
+  document.getElementById(id).innerHTML = Object.entries(obj)
+    .map(([k, v]) => `<tr><td>${k}</td><td>${fmt(v)}</td></tr>`).join('');
+}
+
+function renderBehavior() {
+  const b = { ...behavior, pointerTypes: [...behavior.pointerTypes].join(', ') || '—' };
+  fillTable('behavior', b);
+  return b;
+}
+
+async function run() {
+  const r = await collect();
+  const score = r.checks.reduce((s, c) => s + (c.bad ? c.weight : 0), 0);
+  const max = r.checks.reduce((s, c) => s + c.weight, 0);
+  const cls = score >= 8 ? 'bad' : score >= 3 ? 'warn' : 'ok';
+  const verdict = score >= 8 ? 'Very likely an agent/bot'
+                : score >= 3 ? 'Suspicious'
+                : 'Probably a human / regular browser';
+  document.getElementById('score').innerHTML =
+    `Score: <b class="${cls}">${score}</b> / ${max} — <span class="${cls}">${verdict}</span>`;
+
+  document.getElementById('checks').innerHTML = r.checks.map(c =>
+    `<tr><td>${c.label}</td><td class="${c.bad ? 'bad' : 'ok'}">${c.bad ? '⚠ detected (+' + c.weight + ')' : '✓ OK'} ${c.detail ? '— ' + fmt(c.detail) : ''}</td></tr>`
+  ).join('');
+
+  fillTable('env', r.env);
+  fillTable('uach', r.uach);
+  fillTable('screen', r.scr);
+  fillTable('gfx', { ...r.gfx.webgl, canvasHash: r.gfx.canvasHash });
+  document.getElementById('globals').innerHTML = r.globals.length
+    ? r.globals.map(g => `<tr><td class="bad">${g}</td><td></td></tr>`).join('')
+    : '<tr><td class="ok">None</td><td></td></tr>';
+
+  window.__report = { score, max, verdict, ...r, behavior: renderBehavior() };
+  document.getElementById('raw').textContent = JSON.stringify(window.__report, null, 2);
+}
+
+document.getElementById('copy').onclick = () =>
+  navigator.clipboard.writeText(JSON.stringify(window.__report, null, 2));
+document.getElementById('refresh').onclick = run;
+
+setInterval(() => {
+  if (!window.__report) return;
+  window.__report.behavior = renderBehavior();
+  document.getElementById('raw').textContent = JSON.stringify(window.__report, null, 2);
+}, 1000);
+
+run();
+</script>
+</body>
+</html>
